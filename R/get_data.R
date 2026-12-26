@@ -96,25 +96,20 @@ shortcut_layer_names <- function() {
 }
 
 get_catalogue_data <- function(what, release = "latest", force = FALSE, ask = TRUE) {
-  fname <- paste0(what, ".rds")
-  dir <- data_dir()
-  fpath <- file.path(dir, fname)
   layers_df <- shortcut_layers()
+  recordid <- layers_df$record[layers_df$layer_name == what]
+  resourceid <- layers_df$resource[layers_df$layer_name == what]
 
-  if (!file.exists(fpath) | force) {
-    check_write_to_data_dir(dir, ask)
-    recordid <- layers_df$record[layers_df$layer_name == what]
-    resourceid <- layers_df$resource[layers_df$layer_name == what]
-    ret <- bcdata::bcdc_get_data(recordid, resourceid)
-    class(ret) <- setdiff(class(ret), 'bcdc_sf')
-    ret <- sf::st_make_valid(ret)
-    ret <- sf::st_transform(ret, 'EPSG:3005')
-    saveRDS(ret, fpath)
-  } else {
-    ret <- readRDS(fpath)
-    time <- attributes(ret)$time_downloaded
-    update_message_once(paste0(what, ' was updated on ', format(time, "%Y-%m-%d")))
-  }
-
-  ret
+  get_cached_catalogue_layer(
+    layer_name = what,
+    record_id = recordid,
+    download_fn = function() {
+      ret <- bcdata::bcdc_get_data(recordid, resourceid)
+      class(ret) <- setdiff(class(ret), 'bcdc_sf')
+      ret <- sf::st_make_valid(ret)
+      sf::st_transform(ret, 'EPSG:3005')
+    },
+    ask = ask,
+    force = force
+  )
 }
