@@ -108,3 +108,69 @@ add_rds_suffix <- function(x) {
   ifelse(exts == "" & !dir.exists(x), paste0(x, ".rds"), x)
 }
 
+get_cached_catalogue_layer <- function(layer_name, record_id, download_fn,
+                                       ask = interactive(), force = FALSE) {
+  dir <- data_dir()
+  fpath <- file.path(dir, paste0(layer_name, ".rds"))
+
+  if (!file.exists(fpath) || force) {
+    check_write_to_data_dir(dir, ask)
+    return(download_and_cache(download_fn, fpath))
+  }
+
+  ret <- readRDS(fpath)
+  time <- cached_time_downloaded(ret, fpath)
+
+  if (record_needs_update(record_id, time)) {
+    message("Updating cached ", layer_name, " layer...")
+    check_write_to_data_dir(dir, ask = FALSE)
+    return(download_and_cache(download_fn, fpath))
+  }
+
+  update_message_once(paste0(layer_name, " was updated on ", format(time, "%Y-%m-%d")))
+  ret
+}
+
+download_and_cache <- function(download_fn, fpath) {
+  ret <- download_fn()
+  if (is.null(attr(ret, "time_downloaded"))) {
+    attr(ret, "time_downloaded") <- Sys.time()
+  }
+  saveRDS(ret, fpath)
+  ret
+}
+
+cached_time_downloaded <- function(ret, fpath) {
+  time <- attr(ret, "time_downloaded")
+  if (is.null(time) || (!inherits(time, "POSIXt") && !inherits(time, "Date"))) {
+    time <- file.info(fpath)$mtime
+  }
+  time
+}
+
+record_needs_update <- function(record_id, time_downloaded) {
+  if (length(record_id) != 1L || is.na(record_id) || !nzchar(record_id)) {
+    return(FALSE)
+  }
+  if (is.null(time_downloaded) || is.na(time_downloaded)) {
+    return(TRUE)
+  }
+
+  rec <- tryCatch(
+    bcdata::bcdc_get_record(record_id),
+    error = function(e) NULL
+  )
+  last_mod <- rec[["record_last_modified"]]
+  if (is.null(last_mod) || length(last_mod) != 1L || is.na(last_mod) || !nzchar(last_mod)) {
+    return(FALSE)
+  }
+
+  last_mod_date <- tryCatch(as.Date(last_mod), error = function(e) NA)
+  cached_date <- tryCatch(as.Date(time_downloaded), error = function(e) NA)
+  if (is.na(last_mod_date) || is.na(cached_date)) {
+    return(FALSE)
+  }
+
+  isTRUE(last_mod_date > cached_date)
+}
+
